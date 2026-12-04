@@ -6,9 +6,11 @@
 //|  - Skips the first M15 bar of the week (Sunday 6pm Toronto open) |
 //|  - Logs where price sat vs. a daily volume-weighted VWAP         |
 //|    (typical price = (O+H+L+C)/4) at entry and exit, to a CSV     |
+//|  - Optional entry filter: only trade when price is $5-15 from    |
+//|    VWAP (band customizable)                                      |
 //+------------------------------------------------------------------+
 #property copyright "EMA Cross VWAP EA"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -31,6 +33,11 @@ input double          InpTrailLockUSD    = 5.0;         // Move SL to open +/- t
 input group "Session filter"
 input bool            InpSkipWeekOpenBar = true;        // No trade on the first bar of the week
 input int             InpWeekGapHours    = 12;          // Gap (hours) that marks a new week
+
+input group "VWAP entry filter"
+input bool            InpUseVWAPFilter   = true;        // Only enter when price is within the distance band
+input double          InpVWAPMinDist     = 5.0;         // Min distance from VWAP ($ price)
+input double          InpVWAPMaxDist     = 15.0;        // Max distance from VWAP ($ price)
 
 input group "VWAP / logging"
 input bool            InpDrawVWAP        = true;        // Draw daily VWAP on chart
@@ -68,6 +75,8 @@ TradeLog tl;
 int OnInit()
   {
    if(InpFastEMA >= InpSlowEMA) { Print("Fast EMA must be < slow EMA"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpUseVWAPFilter && (InpVWAPMinDist < 0 || InpVWAPMaxDist <= InpVWAPMinDist))
+     { Print("VWAP filter: need 0 <= min < max"); return INIT_PARAMETERS_INCORRECT; }
    hFast = iMA(_Symbol, InpTimeframe, InpFastEMA, 0, MODE_EMA, PRICE_CLOSE);
    hSlow = iMA(_Symbol, InpTimeframe, InpSlowEMA, 0, MODE_EMA, PRICE_CLOSE);
    if(hFast == INVALID_HANDLE || hSlow == INVALID_HANDLE) return INIT_FAILED;
@@ -131,6 +140,15 @@ void AddBarToVWAP(int shift)
    vwapPV  += tp * v;
    vwapVol += v;
    if(InpDrawVWAP && vwapVol > 0) DrawVWAPPoint(shift, vwapPV / vwapVol);
+  }
+
+// VWAP of today's closed bars (used for the entry filter, so a fresh bar's
+// first tick doesn't distort it); falls back to the live value on a new day
+double EntryVWAP()
+  {
+   datetime t0 = iTime(_Symbol, InpTimeframe, 0);
+   if(DayStart(t0) == vwapDay && vwapVol > 0) return vwapPV / vwapVol;
+   return CurrentVWAP();
   }
 
 // Live VWAP including the forming bar
@@ -232,10 +250,20 @@ void OnTick()
       Print("Signal skipped: first bar of the week");
       return;
      }
-   OpenTrade(signal, f1, s1);
+
+   double vwap  = EntryVWAP();
+   double price = (signal > 0) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double dist  = MathAbs(price - vwap);
+   if(InpUseVWAPFilter && (dist < InpVWAPMinDist || dist >= InpVWAPMaxDist))
+     {
+      PrintFormat("Signal skipped: price %.2f is $%.2f from VWAP %.2f (allowed %.2f-%.2f)",
+                  price, dist, vwap, InpVWAPMinDist, InpVWAPMaxDist);
+      return;
+     }
+   OpenTrade(signal, f1, s1, vwap);
   }
 
-void OpenTrade(int dir, double fast, double slow)
+void OpenTrade(int dir, double fast, double slow, double vwap)
   {
    double price = (dir > 0) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double sl    = NormalizeDouble(price - dir * InpStopLossUSD, _Digits);
@@ -252,7 +280,7 @@ void OpenTrade(int dir, double fast, double slow)
    tl.dir        = dir;
    tl.openTime   = (datetime)PositionGetInteger(POSITION_TIME);
    tl.openPrice  = PositionGetDouble(POSITION_PRICE_OPEN);
-   tl.vwapAtOpen = CurrentVWAP();
+   tl.vwapAtOpen = vwap;
    tl.fastAtOpen = fast;
    tl.slowAtOpen = slow;
   }
