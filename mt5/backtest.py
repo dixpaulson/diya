@@ -14,27 +14,36 @@ import pandas as pd
 CONTRACT = 100  # 1 lot XAUUSD = 100 oz -> $1 move = $100/lot
 
 
-def load(csv, fast_n=9, slow_n=21):
+def load(csv, fast_n=9, slow_n=21, vwap_reset="toronto17", skip="week"):
+    """vwap_reset: "toronto17" (gold: 17:00 Toronto) or "session" (first bar after a >=1h gap).
+    skip (bar on which no trade is opened): "week" (first bar after >=12h gap), "day" (first bar
+    after >=1h gap), "cash" (09:00 Frankfurt bar), or "none"."""
     df = pd.read_csv(csv)
     df["time"] = pd.to_datetime(df["datetime"], utc=True)
     df = df.sort_values("time").reset_index(drop=True)
     df["fast"] = df.close.ewm(span=fast_n, adjust=False).mean()
     df["slow"] = df.close.ewm(span=slow_n, adjust=False).mean()
-    # Daily VWAP reset at 17:00 Toronto (usual broker server midnight)
-    day = (df.time.dt.tz_convert("America/Toronto") + pd.Timedelta(hours=7)).dt.date
+    gap = df.time.diff().dt.total_seconds().fillna(1e9)
+    if vwap_reset == "session":
+        day = (gap >= 3600).cumsum()
+    else:  # 17:00 Toronto (usual broker server midnight)
+        day = (df.time.dt.tz_convert("America/Toronto") + pd.Timedelta(hours=7)).dt.date
     tp = (df.open + df.high + df.low + df.close) / 4
     vol = df.volume.clip(lower=1)
     df["vwap"] = (tp * vol).groupby(day).cumsum() / vol.groupby(day).cumsum()
-    df["week_open"] = df.time.diff().dt.total_seconds().fillna(0) >= 12 * 3600
+    berlin = df.time.dt.tz_convert("Europe/Berlin")
+    df["skip"] = {"week": gap >= 12 * 3600, "day": gap >= 3600,
+                  "cash": (berlin.dt.hour == 9) & (berlin.dt.minute == 0),
+                  "none": pd.Series(False, index=df.index)}[skip].to_numpy()
     return df
 
 
 def run(df, sl=20.0, trigger=30.0, lock=5.0, use_lock=True, lots=0.01, spread=0.30,
-        reverse=True, vwap_min=None, vwap_max=None, slow_n=21):
+        reverse=True, vwap_min=None, vwap_max=None, slow_n=21, contract=CONTRACT):
     """sl=None or 0 -> no stop loss. vwap_min/max -> only enter when |price-VWAP| in [min, max)."""
     o, h, l = df.open.to_numpy(), df.high.to_numpy(), df.low.to_numpy()
     fast, slow, vwap = df.fast.to_numpy(), df.slow.to_numpy(), df.vwap.to_numpy()
-    wk, t = df.week_open.to_numpy(), df.time
+    wk, t = df.skip.to_numpy(), df.time
     has_sl = bool(sl)
     trades, pos = [], None
 
@@ -48,7 +57,7 @@ def run(df, sl=20.0, trigger=30.0, lock=5.0, use_lock=True, lots=0.01, spread=0.
             dist_vwap=round(dist, 2), with_vwap="Yes" if dist * pos["dir"] >= 0 else "No",
             close_time=t[i], close=round(price, 2), vwap_close=round(vw_close, 2),
             move_usd=round(move, 2), max_fav=round(pos["mfe"], 2), max_adv=round(pos["mae"], 2),
-            profit=round(move * CONTRACT * lots, 2), result="WIN" if move >= 0 else "LOSS",
+            profit=round(move * contract * lots, 2), result="WIN" if move >= 0 else "LOSS",
             reason=reason))
         pos = None
 
