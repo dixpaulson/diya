@@ -39,8 +39,9 @@ def load(csv, fast_n=9, slow_n=21, vwap_reset="toronto17", skip="week"):
 
 
 def run(df, sl=20.0, trigger=30.0, lock=5.0, use_lock=True, lots=0.01, spread=0.30,
-        reverse=True, vwap_min=None, vwap_max=None, slow_n=21, contract=CONTRACT):
-    """sl=None or 0 -> no stop loss. vwap_min/max -> only enter when |price-VWAP| in [min, max)."""
+        reverse=True, vwap_min=None, vwap_max=None, slow_n=21, contract=CONTRACT, allow=None):
+    """allow: optional bool array, entry permitted at bar i (signal bar i-1).
+    sl=None or 0 -> no stop loss. vwap_min/max -> only enter when |price-VWAP| in [min, max)."""
     o, h, l = df.open.to_numpy(), df.high.to_numpy(), df.low.to_numpy()
     fast, slow, vwap = df.fast.to_numpy(), df.slow.to_numpy(), df.vwap.to_numpy()
     wk, t = df.skip.to_numpy(), df.time
@@ -90,7 +91,7 @@ def run(df, sl=20.0, trigger=30.0, lock=5.0, use_lock=True, lots=0.01, spread=0.
             close(i, o[i], "EMA cross back", vwap[i - 1])
             if not reverse:
                 continue
-        if wk[i]:
+        if wk[i] or (allow is not None and not allow[i]):
             continue
         vw = vwap[i - 1]
         dist = abs(o[i] - vw)
