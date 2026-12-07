@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Options Scanner Report</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e3e2dc;--acc:#2f5bd3;--pos:#1a8754;--neg:#c0392b;--warn:#b7791f;--chip:#efeee9}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe6;--mute:#9a9a93;--line:#33332f;--acc:#7c9cff;--pos:#3ecf8e;--neg:#ff6b5b;--warn:#f0b54a;--chip:#2a2a27}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:20px 24px 8px}
+h1{margin:0;font-size:22px}
+.sub{color:var(--mute);font-size:13px;margin-top:4px}
+.disc{margin:10px 24px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--card);color:var(--mute);font-size:12.5px}
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 24px;position:sticky;top:0;background:var(--bg);z-index:3;border-bottom:1px solid var(--line)}
+.filters label{font-size:12.5px;color:var(--mute);display:flex;gap:6px;align-items:center}
+select,input[type=text]{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+main{padding:12px 24px 40px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--mute);font-weight:600;cursor:pointer;user-select:none;background:var(--card)}
+th:hover{color:var(--ink)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--chip)}
+tr.open td{background:var(--chip)}
+.chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:var(--chip)}
+.bullish{color:var(--pos)}.bearish{color:var(--neg)}.neutral{color:var(--acc)}
+.high{color:var(--warn)}.low{color:var(--acc)}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.mute{color:var(--mute)}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--acc);vertical-align:middle;margin-right:6px}
+.detail td{white-space:normal;padding:16px}
+.grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.4fr);gap:20px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.kv span:nth-child(odd){color:var(--mute)}
+h3{font-size:14px;margin:14px 0 6px}
+h3:first-child{margin-top:0}
+ul{margin:4px 0;padding-left:18px}
+.cands{width:100%;margin-top:6px;font-size:13px}
+.cands td,.cands th{padding:5px 8px}
+.cands tr{cursor:pointer}
+.cands tr.sel td{background:var(--chip);font-weight:600}
+.legs{font-size:13px;margin-top:6px}
+.legs td,.legs th{padding:4px 8px}
+.note{font-size:12.5px;color:var(--warn);margin:4px 0}
+.err{color:var(--neg)}
+svg text{fill:var(--mute);font-size:11px}
+.legend{font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Options Scanner</h1>
+  <div class="sub" id="sub"></div>
+</header>
+<div class="disc">Educational tool, not financial advice. Prices are delayed mids, probabilities come from a lognormal model at the current implied volatility, and "IV rank" is a proxy (current IV vs. the past year's 20-day realised volatility range). Always check the live chain with your broker before trading.</div>
+<div class="filters">
+  <label>Ticker <input type="text" id="fq" placeholder="search" size="8"></label>
+  <label>Outlook <select id="fo"><option value="">All</option><option>bullish</option><option>bearish</option><option>neutral</option></select></label>
+  <label>IV regime <select id="fv"><option value="">All</option><option>high</option><option>normal</option><option>low</option></select></label>
+  <label>Risk <select id="fr"><option value="">Any</option><option value="defined">Defined only</option><option value="undefined">Undefined only</option></select></label>
+  <label>Strategy <select id="fs"><option value="">Best for each</option></select></label>
+  <label>Min POP <input type="range" id="fp" min="0" max="90" step="5" value="0"> <b id="fpv">0%</b></label>
+  <label><input type="checkbox" id="fl"> Liquid only</label>
+</div>
+<main>
+  <table id="t">
+    <thead><tr>
+      <th data-k="symbol">Ticker</th><th data-k="spot" class="num">Price</th><th data-k="chg20" class="num">20d</th>
+      <th data-k="outlook">Outlook</th><th data-k="atm_iv" class="num">IV</th><th data-k="ivr" class="num">IV rank*</th>
+      <th data-k="iv_hv" class="num">IV/HV</th><th data-k="exp_move" class="num">Exp. move</th><th data-k="earnings">Earnings</th>
+      <th data-k="best">Suggested trade</th><th data-k="pop" class="num">POP</th><th data-k="mp" class="num">Max profit</th>
+      <th data-k="ml" class="num">Max loss</th><th data-k="score" class="num">Score</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="legend">Click a row for the full breakdown, every candidate trade and its payoff diagram. Click column headers to sort. Score (0–100) = how well the strategy fits the trend and IV regime + probability of profit + return on risk, minus penalties for poor liquidity and undefined risk.</p>
+</main>
+<script>
+const DATA = __DATA__;
+const $ = s => document.querySelector(s);
+const money = v => v == null ? "Unlimited" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString(undefined, {maximumFractionDigits: 0});
+const pct = (v, d = 0) => v == null ? "–" : (v * 100).toFixed(d) + "%";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("#sub").textContent = `${DATA.source} · generated ${DATA.generated} · expirations ${DATA.params.min_dte}–${DATA.params.max_dte} days (target ${DATA.params.target_dte}) · ${DATA.params.undefined ? "includes" : "excludes"} undefined-risk trades`;
+
+const names = {};
+DATA.results.forEach(r => (r.candidates || []).forEach(c => names[c.key] = c.name));
+Object.entries(names).sort((a, b) => a[1].localeCompare(b[1])).forEach(([k, n]) => {
+  const o = document.createElement("option"); o.value = k; o.textContent = n; $("#fs").appendChild(o);
+});
+
+let sortKey = "score", sortDir = -1, openSym = null, selCand = {};
+
+function pickBest(r) {
+  const risk = $("#fr").value, strat = $("#fs").value, minPop = +$("#fp").value / 100, liq = $("#fl").checked;
+  return (r.candidates || []).find(c =>
+    (!risk || c.risk === risk) && (!strat || c.key === strat) && c.pop >= minPop && (!liq || !c.illiquid)) || null;
+}
+
+function rows() {
+  const q = $("#fq").value.trim().toUpperCase(), o = $("#fo").value, v = $("#fv").value;
+  let list = DATA.results.filter(r => (!q || r.symbol.includes(q)) && (r.error ? !o && !v : (!o || r.outlook === o) && (!v || r.vol === v)))
+    .map(r => ({r, b: r.error ? null : pickBest(r)}));
+  const val = ({r, b}) => {
+    switch (sortKey) {
+      case "best": return b ? b.name : "";
+      case "pop": return b ? b.pop : -1;
+      case "mp": return b ? (b.max_profit ?? 1e12) : -1e12;
+      case "ml": return b ? (b.max_loss ?? -1e12) : -1e12;
+      case "score": return b ? b.score : -1;
+      default: return r[sortKey] ?? (typeof r.spot === "number" ? -1e12 : "");
+    }
+  };
+  list.sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
+  return list;
+}
+
+function render() {
+  const tb = $("#t tbody"); tb.innerHTML = "";
+  for (const {r, b} of rows()) {
+    const tr = document.createElement("tr"); tr.className = "row" + (openSym === r.symbol ? " open" : "");
+    if (r.error) {
+      tr.innerHTML = `<td><b>${esc(r.symbol)}</b></td><td colspan="13" class="err">${esc(r.error)}</td>`;
+      tb.appendChild(tr); continue;
+    }
+    const earn = r.earnings ? `<span class="${r.earnings_in_window ? "high" : "mute"}">${r.earnings}${r.earnings_in_window ? " ⚠" : ""}</span>` : `<span class="mute">–</span>`;
+    tr.innerHTML = `<td><b>${esc(r.symbol)}</b></td><td class="num">$${r.spot.toFixed(2)}</td>
+      <td class="num ${r.chg20 >= 0 ? "pos" : "neg"}">${pct(r.chg20, 1)}</td>
+      <td><span class="chip ${r.outlook}">${r.outlook}</span></td>
+      <td class="num">${pct(r.atm_iv, 1)}</td>
+      <td class="num"><span class="${r.vol}">${r.ivr.toFixed(0)}</span></td>
+      <td class="num">${r.iv_hv.toFixed(2)}</td>
+      <td class="num">±$${r.exp_move.toFixed(2)}</td><td>${earn}</td>
+      <td>${b ? `<b>${esc(b.name)}</b> <span class="chip">${b.risk}</span>` : `<span class="mute">no match for filters</span>`}</td>
+      <td class="num">${b ? pct(b.pop) : "–"}</td>
+      <td class="num pos">${b ? money(b.max_profit) : "–"}</td>
+      <td class="num neg">${b ? money(b.max_loss) : "–"}</td>
+      <td class="num">${b ? `<span class="bar" style="width:${b.score * 0.4}px"></span>${b.score.toFixed(0)}` : "–"}</td>`;
+    tr.onclick = () => { openSym = openSym === r.symbol ? null : r.symbol; render(); };
+    tb.appendChild(tr);
+    if (openSym === r.symbol) {
+      const d = document.createElement("tr"); d.className = "detail";
+      d.innerHTML = `<td colspan="14">${detail(r, b)}</td>`; tb.appendChild(d);
+      d.querySelectorAll(".cands tr[data-k]").forEach(x => x.onclick = e => { e.stopPropagation(); selCand[r.symbol] = x.dataset.k; render(); });
+    }
+  }
+}
+
+function detail(r, best) {
+  const key = selCand[r.symbol] || (best && best.key) || (r.candidates[0] && r.candidates[0].key);
+  const c = r.candidates.find(x => x.key === key);
+  const volTxt = {high: "Options are expensive relative to recent movement, which favours selling premium.",
+                  low: "Options are cheap relative to recent movement, which favours buying premium.",
+                  normal: "Option prices are about fair; spreads let you choose either side."}[r.vol];
+  let h = `<div class="grid"><div>
+    <h3>Why the scanner thinks this</h3>
+    <div class="kv">
+      <span>Outlook</span><span class="${r.outlook}"><b>${r.outlook}</b> (trend score ${r.trend_score > 0 ? "+" : ""}${r.trend_score})</span>
+      <span>20 / 50 / 200-day avg</span><span>$${r.sma20} / $${r.sma50} / ${r.sma200 ? "$" + r.sma200 : "–"}</span>
+      <span>RSI(14)</span><span>${r.rsi ?? "–"}</span>
+      <span>ATM implied vol</span><span>${pct(r.atm_iv, 1)}</span>
+      <span>20-day historical vol</span><span>${pct(r.hv20, 1)}</span>
+      <span>IV regime</span><span class="${r.vol}"><b>${r.vol}</b> (IV rank* ${r.ivr.toFixed(0)}, IV/HV ${r.iv_hv})</span>
+      <span>Expiration</span><span>${r.front_exp} (${r.front_dte} days)</span>
+      <span>Expected move</span><span>±$${r.exp_move.toFixed(2)} (≈68% chance of finishing within $${(r.spot - r.exp_move).toFixed(2)}–$${(r.spot + r.exp_move).toFixed(2)})</span>
+      <span>Earnings</span><span>${r.earnings ? r.earnings + (r.earnings_in_window ? " — before expiry" : " — after expiry") : "unknown"}</span>
+    </div>
+    <ul>${r.trend_reasons.map(x => `<li>${esc(x)}</li>`).join("")}<li>${volTxt}</li></ul>
+    <h3>Candidate trades (click to compare)</h3>
+    <table class="cands"><tr><th>Strategy</th><th>Risk</th><th class="num">Fit</th><th class="num">POP</th><th class="num">Return/risk</th><th class="num">Score</th></tr>
+    ${r.candidates.map(x => `<tr data-k="${x.key}" class="${x.key === key ? "sel" : ""}"><td>${esc(x.name)}${x.illiquid ? " ⚠" : ""}</td><td>${x.risk}</td><td class="num">${"●".repeat(x.fit)}${"○".repeat(3 - x.fit)}</td><td class="num">${pct(x.pop)}</td><td class="num">${pct(x.ror)}</td><td class="num">${x.score.toFixed(0)}</td></tr>`).join("")}
+    </table></div><div>`;
+  if (!c) return h + `<p class="mute">No candidate trades for this setup.</p></div></div>`;
+  h += `<h3>${esc(c.name)} <span class="chip">${c.risk} risk</span></h3>
+    <div>${esc(c.idea)}</div><div class="mute">What hurts it: ${esc(c.hurts)}</div>
+    ${payoff(c, r)}
+    <div class="kv">
+      <span>${c.cost >= 0 ? "Debit paid" : "Credit received"}</span><span>${money(Math.abs(c.cost))}</span>
+      <span>Max profit</span><span class="pos">${money(c.max_profit)}</span>
+      <span>Max loss</span><span class="neg">${money(c.max_loss)}</span>
+      <span>${c.risk === "undefined" ? "Est. margin" : "Capital at risk"}</span><span>${money(c.capital)}</span>
+      <span>Breakeven(s)</span><span>${c.breakevens.map(b => "$" + b.toFixed(2)).join(", ") || "–"}</span>
+      <span>Probability of profit</span><span>${pct(c.pop, 1)}</span>
+      <span>Model expected value</span><span class="${c.ev >= 0 ? "pos" : "neg"}">${money(c.ev)}</span>
+      <span>Liquidity</span><span>min OI ${c.min_oi.toLocaleString()}, widest spread ${pct(c.max_spread)}</span>
+    </div>
+    <table class="legs"><tr><th>Action</th><th>Type</th><th class="num">Strike</th><th class="num">DTE</th><th class="num">Bid / Ask</th><th class="num">Mid</th><th class="num">Delta</th><th class="num">IV</th><th class="num">OI</th></tr>
+    ${c.legs.map(l => `<tr><td class="${l.action === "BUY" ? "pos" : "neg"}"><b>${l.action}</b></td><td>${l.type}</td><td class="num">$${l.strike}</td><td class="num">${l.exp_dte}</td><td class="num">${l.bid.toFixed(2)} / ${l.ask.toFixed(2)}</td><td class="num">${l.price.toFixed(2)}</td><td class="num">${l.delta.toFixed(2)}</td><td class="num">${pct(l.iv, 1)}</td><td class="num">${l.oi.toLocaleString()}</td></tr>`).join("")}
+    </table>
+    ${c.notes.map(n => `<div class="note">⚠ ${esc(n)}</div>`).join("")}
+    <div class="mute" style="font-size:12px;margin-top:6px">Per 1 contract set (×100 shares). The model's expected value is about zero minus bid/ask costs when options are fairly priced; your edge has to come from your view being better than the market's.</div>
+    </div></div>`;
+  return h;
+}
+
+function payoff(c, r) {
+  const W = 520, H = 230, P = {l: 56, r: 12, t: 12, b: 26};
+  const xs = c.curve.map(p => p[0]), ys = c.curve.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys); const pad = (y1 - y0) * 0.08 || 10; y0 -= pad; y1 += pad;
+  const X = x => P.l + (x - x0) / (x1 - x0) * (W - P.l - P.r), Y = y => P.t + (y1 - y) / (y1 - y0) * (H - P.t - P.b);
+  const line = c.curve.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("");
+  const area = line + `L${X(x1)},${Y(0)}L${X(x0)},${Y(0)}Z`;
+  const id = "c" + Math.random().toString(36).slice(2);
+  const zy = Y(0);
+  const ticks = [y0 + pad, 0, y1 - pad].filter((v, i, a) => a.indexOf(v) === i);
+  const em1 = r.spot - r.exp_move, em2 = r.spot + r.exp_move;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;margin:8px 0">
+    <defs><clipPath id="${id}a"><rect x="0" y="0" width="${W}" height="${zy}"/></clipPath>
+    <clipPath id="${id}b"><rect x="0" y="${zy}" width="${W}" height="${H}"/></clipPath></defs>
+    <rect x="${X(Math.max(em1, x0))}" y="${P.t}" width="${X(Math.min(em2, x1)) - X(Math.max(em1, x0))}" height="${H - P.t - P.b}" fill="currentColor" opacity="0.05"/>
+    <path d="${area}" fill="var(--pos)" opacity="0.18" clip-path="url(#${id}a)"/>
+    <path d="${area}" fill="var(--neg)" opacity="0.18" clip-path="url(#${id}b)"/>
+    <line x1="${P.l}" x2="${W - P.r}" y1="${zy}" y2="${zy}" stroke="var(--mute)" stroke-width="1"/>
+    <path d="${line}" fill="none" stroke="var(--pos)" stroke-width="2" clip-path="url(#${id}a)"/>
+    <path d="${line}" fill="none" stroke="var(--neg)" stroke-width="2" clip-path="url(#${id}b)"/>
+    <line x1="${X(r.spot)}" x2="${X(r.spot)}" y1="${P.t}" y2="${H - P.b}" stroke="var(--acc)" stroke-dasharray="4 3"/>
+    <text x="${X(r.spot) + 4}" y="${P.t + 10}">now $${r.spot.toFixed(2)}</text>
+    ${c.breakevens.filter(b => b > x0 && b < x1).map(b => `<circle cx="${X(b)}" cy="${zy}" r="3.5" fill="var(--ink)"/><text x="${X(b)}" y="${zy + 15}" text-anchor="middle">$${b.toFixed(2)}</text>`).join("")}
+    ${ticks.map(v => `<text x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end">${money(Math.round(v))}</text>`).join("")}
+    <text x="${P.l}" y="${H - 6}">$${x0.toFixed(0)}</text><text x="${W - P.r}" y="${H - 6}" text-anchor="end">$${x1.toFixed(0)}</text>
+    <text x="${(P.l + W - P.r) / 2}" y="${H - 6}" text-anchor="middle">stock price at ${c.key === "calendar" ? "front " : ""}expiry · shaded band = ±1 expected move</text>
+  </svg>`;
+}
+
+document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
+  const k = th.dataset.k; if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = ["symbol", "outlook", "best", "earnings"].includes(k) ? 1 : -1; } render();
+});
+["#fq", "#fo", "#fv", "#fr", "#fs", "#fl"].forEach(s => $(s).addEventListener("input", render));
+$("#fp").addEventListener("input", () => { $("#fpv").textContent = $("#fp").value + "%"; render(); });
+render();
+</script>
+</body>
+</html>

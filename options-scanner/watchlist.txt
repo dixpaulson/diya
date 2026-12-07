@@ -1,0 +1,11 @@
+# One ticker per line (or comma separated). Lines starting with # are ignored.
+SPY
+QQQ
+AAPL
+MSFT
+NVDA
+TSLA
+AMD
+JPM
+XOM
+IWM
